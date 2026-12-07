@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from './useSupabase';
 import { useNotifications } from './useNotifications';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 export function useSchedule() {
   const [classes, setClasses] = useState([]);
@@ -17,16 +18,14 @@ export function useSchedule() {
   useEffect(() => {
     let isCurrent = true;
 
-    supabase
-      .from('classes')
-      .select('*')
-      .order('start_time', { ascending: true })
-      .then(({ data, error }) => {
+    fetch(`${API_URL}/classes`)
+      .then((res) => res.json())
+      .then((json) => {
         if (!isCurrent) return;
-        if (!error && data) {
-          setClasses(data);
-        } else if (error) {
-          console.warn('Error fetching classes:', error.message);
+        if (json.ok && json.classes) {
+          setClasses(json.classes);
+        } else if (json.error) {
+          console.warn('Error fetching classes:', json.error);
         }
         setLoading(false);
       })
@@ -45,15 +44,13 @@ export function useSchedule() {
   const fetchClasses = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('classes')
-        .select('*')
-        .order('start_time', { ascending: true });
+      const res = await fetch(`${API_URL}/classes`);
+      const json = await res.json();
 
-      if (!error && data) {
-        setClasses(data);
-      } else if (error) {
-        console.warn('Error fetching classes:', error.message);
+      if (json.ok && json.classes) {
+        setClasses(json.classes);
+      } else if (json.error) {
+        console.warn('Error fetching classes:', json.error);
       }
     } catch (err) {
       console.error('Error fetching classes:', err);
@@ -73,18 +70,24 @@ export function useSchedule() {
       minute
     );
 
-    const { data, error } = await supabase
-      .from('classes')
-      .insert([{ ...newClass, notification_id: notificationId }])
-      .select()
-      .single();
+    try {
+      const res = await fetch(`${API_URL}/classes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newClass, notification_id: notificationId }),
+      });
+      const json = await res.json();
 
-    if (!error && data) {
-      setClasses((prev) =>
-        [...prev, data].sort((a, b) => a.start_time.localeCompare(b.start_time))
-      );
+      if (json.ok && json.data) {
+        setClasses((prev) =>
+          [...prev, json.data].sort((a, b) => a.start_time.localeCompare(b.start_time))
+        );
+        return { data: json.data, error: null };
+      }
+      return { data: null, error: { message: json.error } };
+    } catch (err) {
+      return { data: null, error: err };
     }
-    return { data, error };
   };
 
   // UPDATE
@@ -104,21 +107,26 @@ export function useSchedule() {
       minute
     );
 
-    const { data, error } = await supabase
-      .from('classes')
-      .update({ ...changes, notification_id })
-      .eq('id', id)
-      .select()
-      .single();
+    try {
+      const res = await fetch(`${API_URL}/classes`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, changes: { ...changes, notification_id } }),
+      });
+      const json = await res.json();
 
-    if (!error && data) {
-      setClasses((prev) =>
-        prev
-          .map((c) => (c.id === id ? data : c))
-          .sort((a, b) => a.start_time.localeCompare(b.start_time))
-      );
+      if (json.ok && json.data) {
+        setClasses((prev) =>
+          prev
+            .map((c) => (c.id === id ? json.data : c))
+            .sort((a, b) => a.start_time.localeCompare(b.start_time))
+        );
+        return { data: json.data, error: null };
+      }
+      return { data: null, error: { message: json.error } };
+    } catch (err) {
+      return { data: null, error: err };
     }
-    return { data, error };
   };
 
   // DELETE
@@ -126,9 +134,17 @@ export function useSchedule() {
     const target = classes.find((c) => c.id === id);
     await cancelAlert(target?.notification_id);
 
-    const { error } = await supabase.from('classes').delete().eq('id', id);
-    if (!error) {
-      setClasses((prev) => prev.filter((c) => c.id !== id));
+    try {
+      const res = await fetch(`${API_URL}/classes?id=${id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+
+      if (json.ok) {
+        setClasses((prev) => prev.filter((c) => c.id !== id));
+      }
+    } catch (err) {
+      console.error('Error deleting class:', err);
     }
   };
 

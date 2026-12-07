@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { supabase } from './useSupabase';
 import { useNotifications } from './useNotifications';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 export function useTasks() {
   const [tasks, setTasks] = useState([]);
@@ -11,16 +12,14 @@ export function useTasks() {
   useEffect(() => {
     let isCurrent = true;
 
-    supabase
-      .from('tasks')
-      .select('*')
-      .order('due_date', { ascending: true })
-      .then(({ data, error }) => {
+    fetch(`${API_URL}/tasks`)
+      .then((res) => res.json())
+      .then((json) => {
         if (!isCurrent) return;
-        if (!error && data) {
-          setTasks(data);
-        } else if (error) {
-          console.warn('Error fetching tasks:', error.message);
+        if (json.ok && json.tasks) {
+          setTasks(json.tasks);
+        } else if (json.error) {
+          console.warn('Error fetching tasks:', json.error);
         }
         setLoading(false);
       })
@@ -39,15 +38,13 @@ export function useTasks() {
   const fetchTasks = useCallback(async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('tasks')
-        .select('*')
-        .order('due_date', { ascending: true });
+      const res = await fetch(`${API_URL}/tasks`);
+      const json = await res.json();
 
-      if (!error && data) {
-        setTasks(data);
-      } else if (error) {
-        console.warn('Error fetching tasks:', error.message);
+      if (json.ok && json.tasks) {
+        setTasks(json.tasks);
+      } else if (json.error) {
+        console.warn('Error fetching tasks:', json.error);
       }
     } catch (err) {
       console.error('Error fetching tasks:', err);
@@ -60,18 +57,26 @@ export function useTasks() {
   const addTask = async (newTask) => {
     const notificationId = await scheduleTaskAlert(newTask.title, newTask.due_date);
 
-    const { data, error } = await supabase
-      .from('tasks')
-      .insert([{ ...newTask, notification_id: notificationId }])
-      .select()
-      .single();
+    try {
+      const res = await fetch(`${API_URL}/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...newTask, notification_id: notificationId }),
+      });
+      const json = await res.json();
 
-    if (!error && data) {
-      setTasks((prev) =>
-        [...prev, data].sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
-      );
+      if (json.ok && json.data) {
+        setTasks((prev) =>
+          [...prev, json.data].sort(
+            (a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime()
+          )
+        );
+        return { data: json.data, error: null };
+      }
+      return { data: null, error: { message: json.error } };
+    } catch (err) {
+      return { data: null, error: err };
     }
-    return { data, error };
   };
 
   // UPDATE
@@ -89,21 +94,26 @@ export function useTasks() {
       notification_id = await scheduleTaskAlert(nextTitle, nextDueDate);
     }
 
-    const { data, error } = await supabase
-      .from('tasks')
-      .update({ ...changes, notification_id })
-      .eq('id', id)
-      .select()
-      .single();
+    try {
+      const res = await fetch(`${API_URL}/tasks`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, changes: { ...changes, notification_id } }),
+      });
+      const json = await res.json();
 
-    if (!error && data) {
-      setTasks((prev) =>
-        prev
-          .map((t) => (t.id === id ? data : t))
-          .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
-      );
+      if (json.ok && json.data) {
+        setTasks((prev) =>
+          prev
+            .map((t) => (t.id === id ? json.data : t))
+            .sort((a, b) => new Date(a.due_date).getTime() - new Date(b.due_date).getTime())
+        );
+        return { data: json.data, error: null };
+      }
+      return { data: null, error: { message: json.error } };
+    } catch (err) {
+      return { data: null, error: err };
     }
-    return { data, error };
   };
 
   // UPDATE (Completar / Reactivar)
@@ -117,15 +127,22 @@ export function useTasks() {
       notification_id = await scheduleTaskAlert(task.title, task.due_date);
     }
 
-    const { data, error } = await supabase
-      .from('tasks')
-      .update({ is_completed: nextStatus, notification_id })
-      .eq('id', task.id)
-      .select()
-      .single();
+    try {
+      const res = await fetch(`${API_URL}/tasks`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: task.id,
+          changes: { is_completed: nextStatus, notification_id },
+        }),
+      });
+      const json = await res.json();
 
-    if (!error && data) {
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? data : t)));
+      if (json.ok && json.data) {
+        setTasks((prev) => prev.map((t) => (t.id === task.id ? json.data : t)));
+      }
+    } catch (err) {
+      console.error('Error toggling task:', err);
     }
   };
 
@@ -134,9 +151,17 @@ export function useTasks() {
     const target = tasks.find((t) => t.id === id);
     await cancelAlert(target?.notification_id);
 
-    const { error } = await supabase.from('tasks').delete().eq('id', id);
-    if (!error) {
-      setTasks((prev) => prev.filter((t) => t.id !== id));
+    try {
+      const res = await fetch(`${API_URL}/tasks?id=${id}`, {
+        method: 'DELETE',
+      });
+      const json = await res.json();
+
+      if (json.ok) {
+        setTasks((prev) => prev.filter((t) => t.id !== id));
+      }
+    } catch (err) {
+      console.error('Error deleting task:', err);
     }
   };
 
