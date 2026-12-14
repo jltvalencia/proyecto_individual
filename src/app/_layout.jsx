@@ -1,105 +1,62 @@
-import { Tabs } from 'expo-router';
-import { Text, View, StyleSheet } from 'react-native';
-import { AppDataProvider } from '../shared/context/AppDataProvider';
+import { useEffect } from 'react';
+import { ActivityIndicator, View, Text, StyleSheet } from 'react-native';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { AuthProvider, useAuth } from '../modules/auth';
 import { UI_COLORS } from '../shared/constants/ui';
-import { StartupPermissionsModal } from '../shared/ui';
-import { useStartupPermissions } from '../hooks/useStartupPermissions';
 
-function TabIcon({ emoji, focused }) {
+function RootNavigator() {
+  const { isAuthenticated, initializing } = useAuth();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (initializing) return;
+
+    const inAuthScreen = segments[0] === 'login';
+
+    if (!isAuthenticated && !inAuthScreen) {
+      router.replace('/login');
+    } else if (isAuthenticated && inAuthScreen) {
+      router.replace('/');
+    }
+  }, [isAuthenticated, initializing, segments, router]);
+
+  if (initializing) {
+    return (
+      <View style={styles.loaderContainer}>
+        <ActivityIndicator size="large" color={UI_COLORS.primaryVibrant} />
+        <Text style={styles.loaderText}>Verificando sesión...</Text>
+      </View>
+    );
+  }
+
   return (
-    <View style={[styles.iconPill, focused && styles.iconPillActive]}>
-      <Text style={styles.iconEmoji}>{emoji}</Text>
-    </View>
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="login" />
+    </Stack>
   );
 }
 
-export default function TabLayout() {
-  const {
-    permissions,
-    modalVisible,
-    requesting,
-    handleRequestSingle,
-    handleRequestAll,
-    handleOpenSettings,
-    closeModal,
-  } = useStartupPermissions();
-
+export default function RootLayout() {
   return (
-    <AppDataProvider>
-      <Tabs
-        screenOptions={{
-          headerStyle: {
-            backgroundColor: UI_COLORS.primary,
-          },
-          headerTintColor: UI_COLORS.surface,
-          headerTitleStyle: {
-            fontWeight: '800',
-            fontSize: 19,
-            letterSpacing: 0.3,
-          },
-          headerShadowVisible: false,
-          tabBarActiveTintColor: UI_COLORS.primaryVibrant,
-          tabBarInactiveTintColor: UI_COLORS.textSubtle,
-          tabBarStyle: {
-            backgroundColor: UI_COLORS.surface,
-            borderTopWidth: 1.5,
-            borderTopColor: UI_COLORS.borderLight,
-            height: 64,
-            paddingTop: 6,
-            paddingBottom: 8,
-          },
-          tabBarLabelStyle: {
-            fontWeight: '700',
-            fontSize: 12,
-          },
-        }}
-      >
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: 'Hoy',
-            tabBarIcon: ({ focused }) => <TabIcon emoji="🏠" focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="schedule"
-          options={{
-            title: 'Horario',
-            tabBarIcon: ({ focused }) => <TabIcon emoji="📚" focused={focused} />,
-          }}
-        />
-        <Tabs.Screen
-          name="tasks"
-          options={{
-            title: 'Tareas',
-            tabBarIcon: ({ focused }) => <TabIcon emoji="✅" focused={focused} />,
-          }}
-        />
-      </Tabs>
-
-      <StartupPermissionsModal
-        visible={modalVisible}
-        permissions={permissions}
-        requesting={requesting}
-        onRequestSingle={handleRequestSingle}
-        onRequestAll={handleRequestAll}
-        onOpenSettings={handleOpenSettings}
-        onClose={closeModal}
-      />
-    </AppDataProvider>
+    <AuthProvider>
+      <RootNavigator />
+    </AuthProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  iconPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: 12,
+  loaderContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: UI_COLORS.background,
+    gap: 12,
   },
-  iconPillActive: {
-    backgroundColor: UI_COLORS.primaryLight,
-  },
-  iconEmoji: {
-    fontSize: 18,
+  loaderText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: UI_COLORS.textSecondary,
   },
 });

@@ -1,14 +1,16 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { UI_COLORS, HERO_SHADOW } from '../../../shared/constants/ui';
 
-export function TodayBanner({ dayName, formattedDate }) {
+export function TodayBanner({ dayName, formattedDate, userName }) {
   return (
     <View style={styles.banner}>
       <View style={styles.orbMagenta} />
       <View style={styles.orbCyan} />
       <View style={styles.leftCol}>
         <View style={styles.tagPill}>
-          <Text style={styles.tagText}>✨ AGENDA DE HOY</Text>
+          <Text style={styles.tagText}>
+            {userName ? `✨ HOLA, ${userName.toUpperCase()}` : '✨ AGENDA DE HOY'}
+          </Text>
         </View>
         <Text style={styles.title}>Hoy es {dayName}</Text>
       </View>

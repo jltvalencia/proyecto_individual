@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useContext } from 'react';
+import { Alert } from 'react-native';
 import { TasksContext } from '../../../shared/context/contexts';
 import { scheduleTaskAlert, cancelAlert } from '../../../shared/services/notificationsService';
 import { sortTasks } from '../../../shared/utils/dateTime';
@@ -109,14 +110,14 @@ export function useTasksState() {
 
     if (ok && data) {
       setTasks((prev) => prev.map((t) => (t.id === task.id ? data : t)));
-    } else {
-      if (!nextStatus) {
-        await cancelAlert(notificationId);
-      }
-      if (error) {
-        console.error('Error toggling task:', error.message || error);
-      }
+      return { ok: true, error: null };
     }
+
+    if (!nextStatus) {
+      await cancelAlert(notificationId);
+    }
+    Alert.alert('Error', error?.message || 'No se pudo actualizar el estado de la actividad.');
+    return { ok: false, error };
   }, []);
 
   const deleteTask = useCallback(
@@ -127,9 +128,11 @@ export function useTasksState() {
       const { ok, error } = await deleteTaskRequest(id);
       if (ok) {
         setTasks((prev) => prev.filter((t) => t.id !== id));
-      } else if (error) {
-        console.error('Error deleting task:', error.message || error);
+        return { ok: true, error: null };
       }
+
+      Alert.alert('Error', error?.message || 'No se pudo eliminar la actividad.');
+      return { ok: false, error };
     },
     [tasks]
   );

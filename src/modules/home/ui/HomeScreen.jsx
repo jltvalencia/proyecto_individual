@@ -4,10 +4,12 @@ import { EmptyState } from '../../../shared/ui';
 import { ClassCard, ClassFormModal } from '../../schedule';
 import { UrgentBanner, TaskItem, TaskFormModal } from '../../tasks';
 import { useHomeController } from '../controller/useHomeController';
+import { useAuth } from '../../auth';
 import { TodayBanner } from './TodayBanner';
 import { SectionHeader } from './SectionHeader';
 
 export function HomeScreen() {
+  const { user } = useAuth();
   const {
     classes,
     nextUrgentTask,
@@ -49,7 +51,7 @@ export function HomeScreen() {
         />
       }
     >
-      <TodayBanner dayName={todayName} formattedDate={formattedDate} />
+      <TodayBanner dayName={todayName} formattedDate={formattedDate} userName={user?.name} />
 
       <View style={styles.urgentHeaderRow}>
         <View style={styles.urgentAccentBar} />

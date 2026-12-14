@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
 import {
   WEEK_DAYS,
   CLASS_COLORS,
@@ -7,18 +7,35 @@ import {
   DEFAULT_CLASS_END,
 } from '../../../shared/constants/schedule';
 import { UI_COLORS } from '../../../shared/constants/ui';
-import { formatTimeShort, normalizeTimeStr } from '../../../shared/utils/dateTime';
+import { formatTimeShort } from '../../../shared/utils/dateTime';
+import { validateClassForm } from '../../../shared/utils/validation';
 import { Input, ChipSelector, FormModalCard } from '../../../shared/ui';
+import { useSchedule } from '../hooks/useSchedule';
 
 const DAY_OPTIONS = WEEK_DAYS.map((d) => ({ label: d.label, value: d.value }));
 
+function mapBackendClassErrors(backendErrors = {}) {
+  const mapped = {};
+  if (backendErrors.subject) mapped.subject = backendErrors.subject;
+  if (backendErrors.room) mapped.room = backendErrors.room;
+  if (backendErrors.day_of_week) mapped.dayOfWeek = backendErrors.day_of_week;
+  if (backendErrors.start_time) mapped.startTime = backendErrors.start_time;
+  if (backendErrors.end_time) mapped.endTime = backendErrors.end_time;
+  if (backendErrors.color) mapped.color = backendErrors.color;
+  return mapped;
+}
+
 function ClassFormContent({
   initialClass,
+  existingClasses,
   defaultDayOfWeek = 2,
   createTitle = 'Nueva Clase',
   onClose,
   onSave,
 }) {
+  const { classes: contextClasses } = useSchedule();
+  const classesList = existingClasses ?? contextClasses;
+
   const [subject, setSubject] = useState(initialClass?.subject ?? '');
   const [room, setRoom] = useState(initialClass?.room ?? '');
   const [dayOfWeek, setDayOfWeek] = useState(initialClass?.day_of_week ?? defaultDayOfWeek);
@@ -29,34 +46,44 @@ function ClassFormContent({
     formatTimeShort(initialClass?.end_time, DEFAULT_CLASS_END)
   );
   const [color, setColor] = useState(initialClass?.color || CLASS_COLORS[0]);
+  const [errors, setErrors] = useState({});
+  const [serverError, setServerError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const clearFieldError = (field) => {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+    if (serverError) setServerError('');
+  };
 
   const handleSave = async () => {
     if (saving) return;
-    if (!subject.trim()) {
-      return Alert.alert('Error', 'Ingresa el nombre de la materia.');
+    setServerError('');
+
+    const validation = validateClassForm(
+      { subject, room, dayOfWeek, startTime, endTime, color },
+      classesList,
+      initialClass?.id ?? null
+    );
+
+    if (!validation.valid || !validation.payload) {
+      setErrors(validation.errors);
+      return;
     }
 
-    const normalizedStart = normalizeTimeStr(startTime);
-    const normalizedEnd = normalizeTimeStr(endTime);
-    if (!normalizedStart || !normalizedEnd) {
-      return Alert.alert('Formato inválido', 'Usa el formato HH:MM para la hora de inicio y fin.');
-    }
-
-    const payload = {
-      subject: subject.trim(),
-      room: room.trim() || null,
-      day_of_week: dayOfWeek,
-      start_time: `${normalizedStart}:00`,
-      end_time: `${normalizedEnd}:00`,
-      color,
-    };
-
+    setErrors({});
     setSaving(true);
     try {
-      const result = await onSave(payload);
+      const result = await onSave(validation.payload);
       if (result?.error) {
-        Alert.alert('Error', result.error.message || 'No se pudo guardar la clase.');
+        if (result.error.errors) {
+          setErrors(mapBackendClassErrors(result.error.errors));
+        }
+        setServerError(result.error.message || 'No se pudo guardar la clase.');
         return;
       }
       onClose();
@@ -70,23 +97,83 @@ function ClassFormContent({
       title={initialClass ? 'Editar Clase' : createTitle}
       onClose={onClose}
       onSave={handleSave}
+      saving={saving}
     >
-      <Input label="Materia" value={subject} onChangeText={setSubject} placeholder="Ej: Programación Móvil" />
-      <Input label="Aula (opcional)" value={room} onChangeText={setRoom} placeholder="Ej: Lab 4" />
+      {serverError ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorBannerText}>⚠️ {serverError}</Text>
+        </View>
+      ) : null}
+
+      <Input
+        label="Materia"
+        required
+        value={subject}
+        onChangeText={(val) => {
+          setSubject(val);
+          clearFieldError('subject');
+        }}
+        placeholder="Ej: Programación Móvil"
+        maxLength={80}
+        showCount
+        error={errors.subject}
+      />
+
+      <Input
+        label="Aula (opcional)"
+        value={room}
+        onChangeText={(val) => {
+          setRoom(val);
+          clearFieldError('room');
+        }}
+        placeholder="Ej: Lab 4"
+        maxLength={60}
+        error={errors.room}
+      />
 
       <ChipSelector
         label="Día de la semana"
         options={DAY_OPTIONS}
         selectedValue={dayOfWeek}
-        onSelect={setDayOfWeek}
+        onSelect={(val) => {
+          setDayOfWeek(val);
+          clearFieldError('dayOfWeek');
+          clearFieldError('startTime');
+        }}
       />
+      {errors.dayOfWeek ? <Text style={styles.fieldError}>{errors.dayOfWeek}</Text> : null}
 
       <View style={styles.timeRow}>
         <View style={styles.timeField}>
-          <Input label="Inicio (HH:MM)" value={startTime} onChangeText={setStartTime} placeholder="08:00" />
+          <Input
+            label="Inicio (HH:MM)"
+            required
+            value={startTime}
+            onChangeText={(val) => {
+              setStartTime(val);
+              clearFieldError('startTime');
+              clearFieldError('endTime');
+            }}
+            placeholder="08:00"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            error={errors.startTime}
+          />
         </View>
         <View style={styles.timeField}>
-          <Input label="Fin (HH:MM)" value={endTime} onChangeText={setEndTime} placeholder="10:00" />
+          <Input
+            label="Fin (HH:MM)"
+            required
+            value={endTime}
+            onChangeText={(val) => {
+              setEndTime(val);
+              clearFieldError('endTime');
+            }}
+            placeholder="10:00"
+            keyboardType="numbers-and-punctuation"
+            maxLength={5}
+            error={errors.endTime}
+          />
         </View>
       </View>
 
@@ -99,13 +186,17 @@ function ClassFormContent({
               key={c}
               activeOpacity={0.82}
               style={[styles.colorDot, { backgroundColor: c }, isSelected && styles.colorSelected]}
-              onPress={() => setColor(c)}
+              onPress={() => {
+                setColor(c);
+                clearFieldError('color');
+              }}
             >
               {isSelected ? <Text style={styles.colorCheck}>✓</Text> : null}
             </TouchableOpacity>
           );
         })}
       </View>
+      {errors.color ? <Text style={styles.fieldError}>{errors.color}</Text> : null}
     </FormModalCard>
   );
 }
@@ -119,6 +210,27 @@ export function ClassFormModal({ visible, ...props }) {
 }
 
 const styles = StyleSheet.create({
+  errorBanner: {
+    backgroundColor: UI_COLORS.dangerSoft,
+    borderWidth: 1.5,
+    borderColor: UI_COLORS.dangerBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 12,
+  },
+  errorBannerText: {
+    color: UI_COLORS.dangerDark,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  fieldError: {
+    marginTop: -6,
+    marginBottom: 10,
+    fontSize: 12,
+    fontWeight: '700',
+    color: UI_COLORS.dangerDark,
+  },
   timeRow: { flexDirection: 'row', gap: 10 },
   timeField: { flex: 1 },
   label: { fontSize: 13, fontWeight: '800', color: UI_COLORS.textSecondary, marginBottom: 8 },

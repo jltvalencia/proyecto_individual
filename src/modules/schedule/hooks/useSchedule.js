@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useContext } from 'react';
+import { Alert } from 'react-native';
 import { ScheduleContext } from '../../../shared/context/contexts';
 import { scheduleClassAlert, cancelAlert } from '../../../shared/services/notificationsService';
 import { parseHourMinute, sortClasses } from '../../../shared/utils/dateTime';
@@ -105,9 +106,12 @@ export function useScheduleState() {
       const { ok, error } = await deleteClassRequest(id);
       if (ok) {
         setClasses((prev) => prev.filter((c) => c.id !== id));
-      } else if (error) {
-        console.error('Error deleting class:', error.message || error);
+        return { ok: true, error: null };
       }
+
+      const message = error?.message || 'No se pudo eliminar la clase.';
+      Alert.alert('Error', message);
+      return { ok: false, error };
     },
     [classes]
   );
