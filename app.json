@@ -32,6 +32,35 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permite que $(PRODUCT_NAME) acceda a tu cámara para capturar fotos y apuntes.",
+          "microphonePermission": "Permite que $(PRODUCT_NAME) acceda al micrófono.",
+          "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Permite que $(PRODUCT_NAME) acceda a tu galería de fotos.",
+          "savePhotosPermission": "Permite que $(PRODUCT_NAME) guarde fotos en tu galería.",
+          "granularPermissions": ["photo"]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Permite que $(PRODUCT_NAME) use tu ubicación GPS."
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Permite que $(PRODUCT_NAME) use tu micrófono para notas de voz.",
+          "recordAudioAndroid": true
+        }
       ]
     ],
     "experiments": {
