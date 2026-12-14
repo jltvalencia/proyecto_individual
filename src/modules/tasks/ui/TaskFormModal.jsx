@@ -20,7 +20,8 @@ function mapBackendTaskErrors(backendErrors = {}) {
 }
 
 function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
-  const initialDue = initialTask ? new Date(initialTask.due_date) : null;
+  const isEditing = Boolean(initialTask?.id);
+  const initialDue = initialTask?.due_date ? new Date(initialTask.due_date) : null;
 
   const [title, setTitle] = useState(initialTask?.title ?? '');
   const [description, setDescription] = useState(initialTask?.description ?? '');
@@ -60,7 +61,7 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
     const validation = validateTaskForm(
       { title, description, dateStr, timeStr, classId },
       classes,
-      { isEditing: Boolean(initialTask) }
+      { isEditing }
     );
 
     if (!validation.valid || !validation.payload) {
@@ -87,7 +88,7 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
 
   return (
     <FormModalCard
-      title={initialTask ? 'Editar Actividad' : 'Nueva Actividad'}
+      title={isEditing ? 'Editar Actividad' : 'Nueva Actividad'}
       onClose={onClose}
       onSave={handleSave}
       saving={saving}

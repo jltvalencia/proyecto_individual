@@ -1,6 +1,8 @@
 import { View, Text, ScrollView, StyleSheet, RefreshControl } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { UI_COLORS } from '../../../shared/constants/ui';
-import { EmptyState } from '../../../shared/ui';
+import { EmptyState, ShakeNoticeBanner } from '../../../shared/ui';
+import { useShakeRefresh } from '../../../hooks/useShakeRefresh';
 import { ClassCard, ClassFormModal } from '../../schedule';
 import { UrgentBanner, TaskItem, TaskFormModal } from '../../tasks';
 import { useHomeController } from '../controller/useHomeController';
@@ -10,6 +12,7 @@ import { SectionHeader } from './SectionHeader';
 
 export function HomeScreen() {
   const { user } = useAuth();
+  const isFocused = useIsFocused();
   const {
     classes,
     nextUrgentTask,
@@ -38,6 +41,8 @@ export function HomeScreen() {
     goToTasks,
   } = useHomeController();
 
+  const { shakeNotice } = useShakeRefresh(refreshAll, { enabled: isFocused });
+
   return (
     <ScrollView
       style={styles.container}
@@ -52,6 +57,8 @@ export function HomeScreen() {
       }
     >
       <TodayBanner dayName={todayName} formattedDate={formattedDate} userName={user?.name} />
+
+      <ShakeNoticeBanner visible={shakeNotice} />
 
       <View style={styles.urgentHeaderRow}>
         <View style={styles.urgentAccentBar} />

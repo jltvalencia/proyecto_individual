@@ -94,7 +94,7 @@ function ClassFormContent({
 
   return (
     <FormModalCard
-      title={initialClass ? 'Editar Clase' : createTitle}
+      title={initialClass?.id ? 'Editar Clase' : createTitle}
       onClose={onClose}
       onSave={handleSave}
       saving={saving}

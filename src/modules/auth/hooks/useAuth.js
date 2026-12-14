@@ -16,6 +16,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [user, setUser] = useState(null);
   const [initializing, setInitializing] = useState(true);
+  const [sessionRestored, setSessionRestored] = useState(false);
 
   const sessionRef = useRef(null);
   const refreshPromiseRef = useRef(null);
@@ -39,6 +40,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const clearAuth = useCallback(async () => {
+    setSessionRestored(false);
     await persistAuth(null, null);
   }, [persistAuth]);
 
@@ -92,6 +94,7 @@ export function AuthProvider({ children }) {
         sessionRef.current = parsed.session;
         setSession(parsed.session);
         setUser(parsed.user);
+        setSessionRestored(true);
 
         const meRes = await fetchMeRequest();
         if (!active) return;
@@ -117,6 +120,7 @@ export function AuthProvider({ children }) {
     async ({ email, password }) => {
       const res = await loginRequest({ email, password });
       if (res.ok && res.raw?.session && res.raw?.user) {
+        setSessionRestored(false);
         await persistAuth(res.raw.session, res.raw.user);
         return { ok: true, user: res.raw.user, error: null };
       }
@@ -133,6 +137,7 @@ export function AuthProvider({ children }) {
     async ({ name, email, password, confirmPassword }) => {
       const res = await registerRequest({ name, email, password, confirmPassword });
       if (res.ok && res.raw?.session && res.raw?.user) {
+        setSessionRestored(false);
         await persistAuth(res.raw.session, res.raw.user);
         return { ok: true, user: res.raw.user, error: null };
       }
@@ -160,6 +165,7 @@ export function AuthProvider({ children }) {
         user,
         session,
         initializing,
+        sessionRestored,
         isAuthenticated: Boolean(session?.access_token && user),
         signIn,
         signUp,

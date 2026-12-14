@@ -1,6 +1,8 @@
 import { View, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { UI_COLORS } from '../../../shared/constants/ui';
-import { Button, EmptyState } from '../../../shared/ui';
+import { Button, EmptyState, ShakeNoticeBanner } from '../../../shared/ui';
+import { useShakeRefresh } from '../../../hooks/useShakeRefresh';
 import { useTasksController } from '../controller/useTasksController';
 import { UrgentBanner } from './UrgentBanner';
 import { TaskItem } from './TaskItem';
@@ -8,6 +10,7 @@ import { TaskFormModal } from './TaskFormModal';
 import { TaskStatusTabs } from './TaskStatusTabs';
 
 export function TasksScreen() {
+  const isFocused = useIsFocused();
   const {
     classes,
     loading,
@@ -28,8 +31,11 @@ export function TasksScreen() {
     handleDeleteTask,
   } = useTasksController();
 
+  const { shakeNotice } = useShakeRefresh(fetchTasks, { enabled: isFocused });
+
   return (
     <View style={styles.container}>
+      <ShakeNoticeBanner visible={shakeNotice} />
       <UrgentBanner task={nextUrgentTask} />
       <Button title="+ Nueva Actividad" onPress={openCreateModal} />
 

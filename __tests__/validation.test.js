@@ -5,6 +5,7 @@ import {
   validateClassForm,
   validateTaskForm,
 } from '../src/shared/utils/validation';
+import { parseScannedQr } from '../src/shared/utils/qrParser';
 
 describe('Validaciones de autenticación', () => {
   test('valida login con email normalizado y campos requeridos', () => {
@@ -135,5 +136,38 @@ describe('Validaciones de tareas', () => {
     );
     expect(res.valid).toBe(true);
     expect(res.payload.title).toBe('Proyecto Final');
+  });
+});
+
+describe('Parser de códigos QR', () => {
+  test('reconoce JSON de clase, JSON de tarea, URL y texto plano', () => {
+    const classQr = parseScannedQr(
+      JSON.stringify({
+        type: 'class',
+        subject: 'Física II',
+        room: 'Lab 3',
+        day_of_week: 4,
+        start_time: '14:00',
+        end_time: '16:00',
+        color: '#06B6D4',
+      })
+    );
+    expect(classQr.kind).toBe('class');
+    expect(classQr.prefill.subject).toBe('Física II');
+    expect(classQr.prefill.start_time).toBe('14:00:00');
+
+    const taskQr = parseScannedQr(
+      JSON.stringify({ type: 'task', title: 'Entregar informe', description: 'PDF' })
+    );
+    expect(taskQr.kind).toBe('task');
+    expect(taskQr.prefill.title).toBe('Entregar informe');
+
+    const urlQr = parseScannedQr('https://expo.dev');
+    expect(urlQr.kind).toBe('url');
+    expect(urlQr.url).toBe('https://expo.dev');
+
+    const textQr = parseScannedQr('Laboratorio 4 - Bloque B');
+    expect(textQr.kind).toBe('text');
+    expect(textQr.raw).toBe('Laboratorio 4 - Bloque B');
   });
 });

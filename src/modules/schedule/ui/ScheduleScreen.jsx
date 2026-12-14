@@ -1,12 +1,15 @@
 import { View, ScrollView, RefreshControl, StyleSheet } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { UI_COLORS } from '../../../shared/constants/ui';
-import { Button, EmptyState } from '../../../shared/ui';
+import { Button, EmptyState, ShakeNoticeBanner } from '../../../shared/ui';
+import { useShakeRefresh } from '../../../hooks/useShakeRefresh';
 import { useScheduleController } from '../controller/useScheduleController';
 import { ClassCard } from './ClassCard';
 import { ClassFormModal } from './ClassFormModal';
 import { DayFilterBar } from './DayFilterBar';
 
 export function ScheduleScreen() {
+  const isFocused = useIsFocused();
   const {
     loading,
     selectedDayFilter,
@@ -21,8 +24,11 @@ export function ScheduleScreen() {
     handleDeleteClass,
   } = useScheduleController();
 
+  const { shakeNotice } = useShakeRefresh(fetchClasses, { enabled: isFocused });
+
   return (
     <View style={styles.container}>
+      <ShakeNoticeBanner visible={shakeNotice} />
       <Button title="+ Agregar Clase" onPress={openCreateModal} />
 
       <DayFilterBar selectedDay={selectedDayFilter} onSelectDay={setSelectedDayFilter} />

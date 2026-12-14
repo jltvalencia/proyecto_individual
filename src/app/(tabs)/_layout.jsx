@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { Tabs, Redirect } from 'expo-router';
 import { Text, View, TouchableOpacity, Alert, Platform, StyleSheet } from 'react-native';
 import { AppDataProvider } from '../../shared/context/AppDataProvider';
 import { UI_COLORS } from '../../shared/constants/ui';
-import { StartupPermissionsModal } from '../../shared/ui';
+import { StartupPermissionsModal, QrScannerModal } from '../../shared/ui';
 import { useStartupPermissions } from '../../hooks/useStartupPermissions';
-import { useAuth } from '../../modules/auth';
+import { useAuth, useBiometricLock, BiometricLockScreen } from '../../modules/auth';
+import { useSchedule, ClassFormModal } from '../../modules/schedule';
+import { useTasks, TaskFormModal } from '../../modules/tasks';
 
 function TabIcon({ emoji, focused }) {
   return (
@@ -14,8 +17,14 @@ function TabIcon({ emoji, focused }) {
   );
 }
 
-function HeaderLogoutButton({ user, onSignOut }) {
-  const handlePress = () => {
+function HeaderActions({
+  user,
+  onSignOut,
+  onOpenQr,
+  biometricAvailable,
+  onLockNow,
+}) {
+  const handleLogoutPress = () => {
     const message = `¿Deseas cerrar la sesión${user?.email ? ` de ${user.email}` : ''}?`;
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`Cerrar sesión\n\n${message}`)) {
@@ -31,14 +40,37 @@ function HeaderLogoutButton({ user, onSignOut }) {
   };
 
   return (
-    <TouchableOpacity activeOpacity={0.8} onPress={handlePress} style={styles.logoutBtn}>
-      <Text style={styles.logoutText}>Salir</Text>
-    </TouchableOpacity>
+    <View style={styles.headerActions}>
+      {biometricAvailable ? (
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onLockNow}
+          style={styles.headerPillBtn}
+          accessibilityLabel="Bloquear con biometría"
+        >
+          <Text style={styles.headerPillText}>🔒</Text>
+        </TouchableOpacity>
+      ) : null}
+
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={onOpenQr}
+        style={styles.headerPillBtn}
+        accessibilityLabel="Escanear código QR"
+      >
+        <Text style={styles.headerPillText}>📷 QR</Text>
+      </TouchableOpacity>
+
+      <TouchableOpacity activeOpacity={0.8} onPress={handleLogoutPress} style={styles.logoutBtn}>
+        <Text style={styles.logoutText}>Salir</Text>
+      </TouchableOpacity>
+    </View>
   );
 }
 
-export default function TabLayout() {
-  const { user, isAuthenticated, signOut } = useAuth();
+function AuthenticatedTabs({ user, onSignOut, biometricAvailable, onLockNow }) {
+  const { classes, addClass } = useSchedule();
+  const { addTask } = useTasks();
   const {
     permissions,
     modalVisible,
@@ -49,12 +81,12 @@ export default function TabLayout() {
     closeModal,
   } = useStartupPermissions();
 
-  if (!isAuthenticated) {
-    return <Redirect href="/login" />;
-  }
+  const [qrVisible, setQrVisible] = useState(false);
+  const [qrClassModal, setQrClassModal] = useState({ visible: false, prefill: null });
+  const [qrTaskModal, setQrTaskModal] = useState({ visible: false, prefill: null });
 
   return (
-    <AppDataProvider key={user?.id || 'authenticated'}>
+    <>
       <Tabs
         screenOptions={{
           headerStyle: {
@@ -67,7 +99,15 @@ export default function TabLayout() {
             letterSpacing: 0.3,
           },
           headerShadowVisible: false,
-          headerRight: () => <HeaderLogoutButton user={user} onSignOut={signOut} />,
+          headerRight: () => (
+            <HeaderActions
+              user={user}
+              onSignOut={onSignOut}
+              onOpenQr={() => setQrVisible(true)}
+              biometricAvailable={biometricAvailable}
+              onLockNow={onLockNow}
+            />
+          ),
           tabBarActiveTintColor: UI_COLORS.primaryVibrant,
           tabBarInactiveTintColor: UI_COLORS.textSubtle,
           tabBarStyle: {
@@ -116,6 +156,67 @@ export default function TabLayout() {
         onOpenSettings={handleOpenSettings}
         onClose={closeModal}
       />
+
+      <QrScannerModal
+        visible={qrVisible}
+        onClose={() => setQrVisible(false)}
+        onCreateClass={(prefill) => setQrClassModal({ visible: true, prefill })}
+        onCreateTask={(prefill) => setQrTaskModal({ visible: true, prefill })}
+      />
+
+      <ClassFormModal
+        visible={qrClassModal.visible}
+        initialClass={qrClassModal.prefill}
+        onClose={() => setQrClassModal({ visible: false, prefill: null })}
+        onSave={addClass}
+      />
+
+      <TaskFormModal
+        visible={qrTaskModal.visible}
+        initialTask={qrTaskModal.prefill}
+        classes={classes}
+        onClose={() => setQrTaskModal({ visible: false, prefill: null })}
+        onSave={addTask}
+      />
+    </>
+  );
+}
+
+export default function TabLayout() {
+  const { user, isAuthenticated, sessionRestored, signOut } = useAuth();
+  const {
+    biometricAvailable,
+    isLocked,
+    unlocking,
+    lockError,
+    unlock,
+    lockNow,
+  } = useBiometricLock({ isAuthenticated, sessionRestored });
+
+  if (!isAuthenticated) {
+    return <Redirect href="/login" />;
+  }
+
+  if (isLocked) {
+    return (
+      <BiometricLockScreen
+        user={user}
+        unlocking={unlocking}
+        errorMessage={lockError}
+        onUnlock={unlock}
+        onSignOut={signOut}
+      />
+    );
+  }
+
+  return (
+    <AppDataProvider key={user?.id || 'authenticated'}>
+      <AuthenticatedTabs
+        user={user}
+        onSignOut={signOut}
+        biometricAvailable={biometricAvailable}
+        onLockNow={lockNow}
+      />
     </AppDataProvider>
   );
 }
@@ -132,8 +233,26 @@ const styles = StyleSheet.create({
   iconEmoji: {
     fontSize: 18,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginRight: 12,
+  },
+  headerPillBtn: {
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.32)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  headerPillText: {
+    color: UI_COLORS.surface,
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
   logoutBtn: {
-    marginRight: 14,
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.32)',
