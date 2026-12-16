@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useContext, useRef } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../../../shared/context/contexts';
 import { configureApiAuth } from '../../../shared/services/apiClient';
+import { tokenStorage } from '../storage/tokenStorage';
 import {
   loginRequest,
   registerRequest,
@@ -9,8 +9,6 @@ import {
   fetchMeRequest,
   logoutRequest,
 } from '../services/authService';
-
-const AUTH_STORAGE_KEY = 'horario_auth_session_v1';
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null);
@@ -27,12 +25,9 @@ export function AuthProvider({ children }) {
     setUser(nextUser);
     try {
       if (nextSession && nextUser) {
-        await AsyncStorage.setItem(
-          AUTH_STORAGE_KEY,
-          JSON.stringify({ session: nextSession, user: nextUser })
-        );
+        await tokenStorage.save({ session: nextSession, user: nextUser });
       } else {
-        await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+        await tokenStorage.clear();
       }
     } catch (err) {
       console.warn('No se pudo persistir la sesión:', err);
@@ -81,12 +76,9 @@ export function AuthProvider({ children }) {
 
     (async () => {
       try {
-        const stored = await AsyncStorage.getItem(AUTH_STORAGE_KEY);
-        if (!stored) return;
-
-        const parsed = JSON.parse(stored);
+        const parsed = await tokenStorage.read();
         if (!parsed?.session?.access_token || !parsed?.user) {
-          await AsyncStorage.removeItem(AUTH_STORAGE_KEY);
+          await tokenStorage.clear();
           return;
         }
 

@@ -122,3 +122,23 @@ export async function cancelAlert(notificationId) {
     console.warn('Error cancelando notificación:', err);
   }
 }
+
+/**
+ * Muestra una notificación local inmediata tras guardar un registro.
+ * Si no hay permiso o falla, devuelve false sin bloquear la operación.
+ */
+export async function notifySavedLocally(title, body) {
+  if (Platform.OS === 'web') return false;
+  try {
+    const hasPermission = await requestNotificationPermissions();
+    if (!hasPermission) return false;
+
+    await Notifications.scheduleNotificationAsync({
+      content: { title, body, sound: false },
+      trigger: null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}

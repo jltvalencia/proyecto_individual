@@ -1,4 +1,3 @@
-const API_URL = process.env.EXPO_PUBLIC_API_URL;
 const REQUEST_TIMEOUT_MS = 12000;
 
 let authConfig = {
@@ -17,14 +16,59 @@ export function configureApiAuth(config) {
   };
 }
 
+function resolveApiUrl() {
+  return process.env.EXPO_PUBLIC_API_URL || '';
+}
+
 /**
- * Ejecuta una petición JSON contra el backend configurado en EXPO_PUBLIC_API_URL.
+ * Envía FormData usando XMLHttpRequest nativo (evita el error Unsupported FormDataPart de expo/fetch en Android).
+ */
+function sendFormDataWithXHR(url, { method = 'POST', headers = {}, formData, signal, timeoutMs }) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.timeout = timeoutMs;
+
+    Object.entries(headers).forEach(([key, value]) => {
+      if (key.toLowerCase() !== 'content-type' && value !== undefined) {
+        xhr.setRequestHeader(key, value);
+      }
+    });
+
+    if (signal) {
+      if (signal.aborted) {
+        xhr.abort();
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      signal.addEventListener('abort', () => xhr.abort(), { once: true });
+    }
+
+    xhr.onload = () => {
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        text: async () => xhr.responseText ?? '',
+      });
+    };
+
+    xhr.onerror = () => reject(new TypeError('Network request failed'));
+    xhr.ontimeout = () => reject(new DOMException('Aborted', 'AbortError'));
+    xhr.onabort = () => reject(new DOMException('Aborted', 'AbortError'));
+
+    xhr.send(formData);
+  });
+}
+
+/**
+ * Ejecuta una petición JSON o multipart/form-data contra el backend configurado en EXPO_PUBLIC_API_URL.
  */
 export async function apiRequest(
   endpoint,
-  { method = 'GET', body, skipAuth = false, _retried = false } = {}
+  { method = 'GET', body, formData, skipAuth = false, _retried = false } = {}
 ) {
-  if (!API_URL) {
+  const apiUrl = resolveApiUrl();
+  if (!apiUrl) {
     return {
       ok: false,
       status: 0,
@@ -38,8 +82,9 @@ export async function apiRequest(
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const headers = {};
-    if (body !== undefined) {
+    const headers = { Accept: 'application/json' };
+    // Con FormData NO se fija Content-Type: el cliente calcula el boundary automáticamente.
+    if (body !== undefined && !formData) {
       headers['Content-Type'] = 'application/json';
     }
 
@@ -50,12 +95,26 @@ export async function apiRequest(
       }
     }
 
-    const res = await fetch(`${API_URL}${endpoint}`, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-    });
+    const res =
+      formData !== undefined && typeof XMLHttpRequest !== 'undefined'
+        ? await sendFormDataWithXHR(`${apiUrl}${endpoint}`, {
+            method,
+            headers,
+            formData,
+            signal: controller.signal,
+            timeoutMs: REQUEST_TIMEOUT_MS,
+          })
+        : await fetch(`${apiUrl}${endpoint}`, {
+            method,
+            headers,
+            body:
+              formData !== undefined
+                ? formData
+                : body !== undefined
+                ? JSON.stringify(body)
+                : undefined,
+            signal: controller.signal,
+          });
 
     const text = await res.text();
     let json = null;
@@ -76,7 +135,7 @@ export async function apiRequest(
     if (res.status === 401 && !skipAuth && !_retried && authConfig.refreshAccessToken) {
       const nextToken = await authConfig.refreshAccessToken();
       if (nextToken) {
-        return apiRequest(endpoint, { method, body, skipAuth, _retried: true });
+        return apiRequest(endpoint, { method, body, formData, skipAuth, _retried: true });
       }
       authConfig.onUnauthorized?.();
     }
@@ -115,8 +174,9 @@ export async function apiRequest(
       raw: null,
       error: {
         message:
-          err instanceof Error && err.message === 'Network request failed'
-            ? 'No se pudo conectar con el servidor. Verifica que el backend esté activo.'
+          err instanceof Error &&
+          (err.message === 'Network request failed' || err.message.toLowerCase().includes('fetch'))
+            ? `No se pudo conectar con el servidor (${apiUrl}). Verifica que el backend esté activo y en la misma red.`
             : err instanceof Error
             ? err.message
             : String(err),

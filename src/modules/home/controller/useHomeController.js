@@ -17,8 +17,10 @@ export function useHomeController() {
   const closeClassModal = useCallback(() => setClassModal({ visible: false, item: null }), []);
 
   const handleSaveTask = useCallback(
-    (payload) =>
-      taskModal.item ? home.updateTask(taskModal.item.id, payload) : home.addTask(payload),
+    (payload, pendingPhoto) =>
+      taskModal.item
+        ? home.updateTask(taskModal.item.id, payload, pendingPhoto)
+        : home.addTask(payload, pendingPhoto),
     [taskModal.item, home]
   );
 

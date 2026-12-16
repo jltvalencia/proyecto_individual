@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
@@ -6,19 +6,31 @@ import {
   TouchableOpacity,
   Linking,
   Platform,
-  Vibration,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { haptics } from '../../modules/peripherals/container';
 import { UI_COLORS, CARD_SHADOW } from '../constants/ui';
 import { parseScannedQr } from '../utils/qrParser';
 import { Button } from './Button';
 
-function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
+const SUPPORTED_CODE_TYPES = ['qr', 'ean13', 'ean8', 'upc_a', 'code128', 'code39'];
+
+function QrScannerContent({
+  onClose,
+  onCreateClass,
+  onCreateTask,
+  onOpenClassById,
+  onOpenTaskById,
+  onSearchSchedule,
+  onSearchTasks,
+}) {
   const [permission, requestPermission] = useCameraPermissions();
   const [torchOn, setTorchOn] = useState(false);
   const [scanned, setScanned] = useState(null);
+  // Seguro instantáneo para evitar disparos múltiples por segundo antes del re-render
+  const scanLockRef = useRef(false);
 
   useEffect(() => {
     if (Platform.OS !== 'web' && permission && !permission.granted && permission.canAskAgain) {
@@ -26,14 +38,19 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
     }
   }, [permission, requestPermission]);
 
-  const handleBarcodeScanned = ({ data }) => {
-    if (scanned) return;
-    try {
-      Vibration.vibrate(60);
-    } catch {
-      // Ignorar si no hay vibración
-    }
-    setScanned(parseScannedQr(data));
+  const handleBarcodeScanned = ({ data, type }) => {
+    if (scanLockRef.current) return;
+    const parsed = parseScannedQr(data, type);
+    if (parsed.kind === 'empty') return;
+
+    scanLockRef.current = true;
+    void haptics.success();
+    setScanned(parsed);
+  };
+
+  const resetScanner = () => {
+    scanLockRef.current = false;
+    setScanned(null);
   };
 
   const handleOpenUrl = async () => {
@@ -67,14 +84,24 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
     onCreateClass?.(prefill);
   };
 
+  const handleSearchIn = (target) => {
+    const query = scanned?.query || scanned?.raw || '';
+    onClose();
+    if (target === 'schedule') {
+      onSearchSchedule?.(query);
+    } else {
+      onSearchTasks?.(query);
+    }
+  };
+
   const renderBody = () => {
     if (Platform.OS === 'web') {
       return (
         <View style={styles.permissionCard}>
           <Text style={styles.permissionIcon}>📷</Text>
-          <Text style={styles.permissionTitle}>Escáner QR disponible en móvil</Text>
+          <Text style={styles.permissionTitle}>Escáner QR y códigos de barras en móvil</Text>
           <Text style={styles.permissionText}>
-            Abre la app en Expo Go o en tu APK desde el celular para usar la cámara y escanear códigos QR.
+            Abre la app en Expo Go o en tu APK desde el celular para usar la cámara y escanear códigos QR o de barras.
           </Text>
           <Button title="Cerrar" onPress={onClose} />
         </View>
@@ -95,7 +122,7 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
           <Text style={styles.permissionIcon}>📸</Text>
           <Text style={styles.permissionTitle}>Permiso de cámara requerido</Text>
           <Text style={styles.permissionText}>
-            Necesitamos acceso a tu cámara para leer códigos QR de clases, actividades o enlaces.
+            Necesitamos acceso a tu cámara para leer códigos QR y códigos de barras de clases, libros o entregas.
           </Text>
           <Button
             title={permission.canAskAgain ? 'Permitir cámara' : 'Abrir ajustes'}
@@ -113,12 +140,12 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
           style={StyleSheet.absoluteFillObject}
           facing="back"
           enableTorch={torchOn}
-          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          barcodeScannerSettings={{ barcodeTypes: SUPPORTED_CODE_TYPES }}
           onBarcodeScanned={scanned ? undefined : handleBarcodeScanned}
         />
 
         <View style={styles.overlayTop}>
-          <Text style={styles.guideText}>Apunta al código QR dentro del recuadro</Text>
+          <Text style={styles.guideText}>Apunta al código QR o de barras dentro del recuadro</Text>
         </View>
 
         <View style={styles.frameWrap}>
@@ -129,10 +156,14 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
           <View style={styles.resultCard}>
             <View style={styles.badge}>
               <Text style={styles.badgeText}>
-                {scanned.kind === 'class'
+                {scanned.kind === 'class' || scanned.kind === 'classById'
                   ? '📚 CLASE DETECTADA'
-                  : scanned.kind === 'task'
+                  : scanned.kind === 'task' || scanned.kind === 'taskById'
                   ? '✅ ACTIVIDAD DETECTADA'
+                  : scanned.kind === 'barcode'
+                  ? '🏷️ CÓDIGO DE BARRAS'
+                  : scanned.kind === 'search'
+                  ? '🔍 BÚSQUEDA QR'
                   : scanned.kind === 'url'
                   ? '🔗 ENLACE WEB'
                   : '📝 QR ESCANEADO'}
@@ -158,6 +189,26 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
                 <Button title="Agregar a Tareas" onPress={handleCreateTaskFromScan} />
               ) : null}
 
+              {scanned.kind === 'classById' ? (
+                <Button
+                  title="Abrir clase para editar"
+                  onPress={() => {
+                    onClose();
+                    onOpenClassById?.(scanned.id);
+                  }}
+                />
+              ) : null}
+
+              {scanned.kind === 'taskById' ? (
+                <Button
+                  title="Abrir actividad para editar"
+                  onPress={() => {
+                    onClose();
+                    onOpenTaskById?.(scanned.id);
+                  }}
+                />
+              ) : null}
+
               {scanned.kind === 'url' ? (
                 <>
                   <Button title="Abrir enlace" onPress={handleOpenUrl} />
@@ -171,31 +222,49 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
                 </>
               ) : null}
 
-              {scanned.kind === 'text' ? (
-                <View style={styles.rowBtns}>
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    style={[styles.secondaryBtn, styles.halfBtn]}
-                    onPress={handleCreateClassFromScan}
-                  >
-                    <Text style={styles.secondaryBtnText}>Crear Clase</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    style={[styles.primaryMiniBtn, styles.halfBtn]}
-                    onPress={handleCreateTaskFromScan}
-                  >
-                    <Text style={styles.primaryMiniBtnText}>Crear Actividad</Text>
-                  </TouchableOpacity>
-                </View>
+              {scanned.kind === 'barcode' || scanned.kind === 'search' || scanned.kind === 'text' ? (
+                <>
+                  <View style={styles.rowBtns}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      style={[styles.secondaryBtn, styles.halfBtn]}
+                      onPress={() => handleSearchIn('schedule')}
+                    >
+                      <Text style={styles.secondaryBtnText}>Buscar en Horario</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      style={[styles.primaryMiniBtn, styles.halfBtn]}
+                      onPress={() => handleSearchIn('tasks')}
+                    >
+                      <Text style={styles.primaryMiniBtnText}>Buscar en Tareas</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <View style={styles.rowBtns}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      style={[styles.secondaryBtn, styles.halfBtn]}
+                      onPress={handleCreateClassFromScan}
+                    >
+                      <Text style={styles.secondaryBtnText}>Crear Clase</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      style={[styles.secondaryBtn, styles.halfBtn]}
+                      onPress={handleCreateTaskFromScan}
+                    >
+                      <Text style={styles.secondaryBtnText}>Crear Actividad</Text>
+                    </TouchableOpacity>
+                  </View>
+                </>
               ) : null}
 
               <TouchableOpacity
                 activeOpacity={0.8}
                 style={styles.rescanBtn}
-                onPress={() => setScanned(null)}
+                onPress={resetScanner}
               >
-                <Text style={styles.rescanText}>Escanear otro QR</Text>
+                <Text style={styles.rescanText}>Escanear otro código</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -217,7 +286,7 @@ function QrScannerContent({ onClose, onCreateClass, onCreateTask }) {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Escáner QR</Text>
+        <Text style={styles.headerTitle}>Escáner QR / Barras</Text>
         <TouchableOpacity activeOpacity={0.8} onPress={onClose} style={styles.closeBtn}>
           <Text style={styles.closeText}>Cerrar</Text>
         </TouchableOpacity>

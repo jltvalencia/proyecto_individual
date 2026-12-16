@@ -2,6 +2,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { DAY_SHORT_NAMES } from '../../../shared/constants/schedule';
 import { UI_COLORS, CARD_SHADOW } from '../../../shared/constants/ui';
 import { formatTimeShort } from '../../../shared/utils/dateTime';
+import { shareService } from '../../peripherals/container';
 
 function withHexAlpha(hex, alphaHex, fallback) {
   return /^#[0-9A-Fa-f]{6}$/.test(hex) ? `${hex}${alphaHex}` : fallback;
@@ -14,6 +15,7 @@ export function ClassCard({ item, onEdit, onDelete }) {
   const softBg = withHexAlpha(accentColor, '1A', UI_COLORS.primaryLight);
   const softBorder = withHexAlpha(accentColor, '40', UI_COLORS.primaryBorder);
   const initial = (item.subject || '?').trim().charAt(0).toUpperCase();
+  const hasGps = typeof item.latitude === 'number' && typeof item.longitude === 'number';
 
   return (
     <View style={[styles.card, { borderLeftColor: accentColor, borderColor: softBorder }]}>
@@ -32,11 +34,20 @@ export function ClassCard({ item, onEdit, onDelete }) {
           <Text style={styles.meta}>
             🕒 {start} - {end}
             {item.room ? `  •  📍 ${item.room}` : ''}
+            {hasGps ? '  •  🛰️ GPS' : ''}
           </Text>
         </View>
       </View>
 
       <View style={styles.actions}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => void shareService.shareClass(item)}
+          style={styles.shareBtn}
+          accessibilityLabel="Compartir clase"
+        >
+          <Text style={styles.shareText}>📤</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => onEdit(item)}
@@ -100,6 +111,13 @@ const styles = StyleSheet.create({
   },
   meta: { fontSize: 12.5, color: UI_COLORS.textSubtle, fontWeight: '600' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  shareBtn: {
+    backgroundColor: UI_COLORS.accentSoft,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  },
+  shareText: { fontSize: 12 },
   editBtn: {
     backgroundColor: UI_COLORS.primaryLight,
     paddingVertical: 6,

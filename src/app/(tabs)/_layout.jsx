@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Tabs, Redirect } from 'expo-router';
+import { Tabs, Redirect, useRouter } from 'expo-router';
 import { Text, View, TouchableOpacity, Alert, Platform, StyleSheet } from 'react-native';
 import { AppDataProvider } from '../../shared/context/AppDataProvider';
 import { UI_COLORS } from '../../shared/constants/ui';
@@ -69,8 +69,9 @@ function HeaderActions({
 }
 
 function AuthenticatedTabs({ user, onSignOut, biometricAvailable, onLockNow }) {
-  const { classes, addClass } = useSchedule();
-  const { addTask } = useTasks();
+  const router = useRouter();
+  const { classes, addClass, updateClass } = useSchedule();
+  const { tasks, addTask, updateTask } = useTasks();
   const {
     permissions,
     modalVisible,
@@ -162,13 +163,39 @@ function AuthenticatedTabs({ user, onSignOut, biometricAvailable, onLockNow }) {
         onClose={() => setQrVisible(false)}
         onCreateClass={(prefill) => setQrClassModal({ visible: true, prefill })}
         onCreateTask={(prefill) => setQrTaskModal({ visible: true, prefill })}
+        onOpenClassById={(id) => {
+          const found = classes.find((c) => c.id === id);
+          if (found) {
+            setQrClassModal({ visible: true, prefill: found });
+          } else {
+            Alert.alert('No encontrada', 'No existe ninguna clase con ese código en tu cuenta.');
+          }
+        }}
+        onOpenTaskById={(id) => {
+          const found = tasks.find((t) => t.id === id);
+          if (found) {
+            setQrTaskModal({ visible: true, prefill: found });
+          } else {
+            Alert.alert('No encontrada', 'No existe ninguna actividad con ese código en tu cuenta.');
+          }
+        }}
+        onSearchSchedule={(query) =>
+          router.push({ pathname: '/(tabs)/schedule', params: { search: query } })
+        }
+        onSearchTasks={(query) =>
+          router.push({ pathname: '/(tabs)/tasks', params: { search: query } })
+        }
       />
 
       <ClassFormModal
         visible={qrClassModal.visible}
         initialClass={qrClassModal.prefill}
         onClose={() => setQrClassModal({ visible: false, prefill: null })}
-        onSave={addClass}
+        onSave={(payload) =>
+          qrClassModal.prefill?.id
+            ? updateClass(qrClassModal.prefill.id, payload)
+            : addClass(payload)
+        }
       />
 
       <TaskFormModal
@@ -176,7 +203,11 @@ function AuthenticatedTabs({ user, onSignOut, biometricAvailable, onLockNow }) {
         initialTask={qrTaskModal.prefill}
         classes={classes}
         onClose={() => setQrTaskModal({ visible: false, prefill: null })}
-        onSave={addTask}
+        onSave={(payload, pendingPhoto) =>
+          qrTaskModal.prefill?.id
+            ? updateTask(qrTaskModal.prefill.id, payload, pendingPhoto)
+            : addTask(payload, pendingPhoto)
+        }
       />
     </>
   );

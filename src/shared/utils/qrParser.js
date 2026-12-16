@@ -1,6 +1,8 @@
 import { normalizeTimeStr } from './dateTime.js';
 
 const HEX_COLOR_REGEX = /^#[0-9A-Fa-f]{6}$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const BARCODE_NUMERIC_REGEX = /^\d{8,14}$/;
 
 function sanitizeClassPrefill(obj) {
   const subject = typeof obj.subject === 'string' ? obj.subject.trim().slice(0, 80) : '';
@@ -38,12 +40,13 @@ function sanitizeTaskPrefill(obj) {
 }
 
 /**
- * Interpreta el contenido de un código QR escaneado (JSON de clase/tarea, enlace horario://, URL web o texto).
+ * Interpreta el contenido de un código QR o código de barras escaneado
+ * (JSON de clase/tarea, enlace horario://, código de barras, URL web o texto).
  */
-export function parseScannedQr(rawData) {
+export function parseScannedQr(rawData, barcodeType = 'qr') {
   const trimmed = typeof rawData === 'string' ? rawData.trim() : '';
   if (!trimmed) {
-    return { kind: 'text', raw: '' };
+    return { kind: 'empty', raw: '' };
   }
 
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
@@ -70,6 +73,22 @@ export function parseScannedQr(rawData) {
     }
   }
 
+  const deepLinkMatch = /^horario:\/\/(class|task|search)\/([^/?#\s]+)\/?$/i.exec(trimmed);
+  if (deepLinkMatch) {
+    const entity = deepLinkMatch[1].toLowerCase();
+    const target = decodeURIComponent(deepLinkMatch[2]);
+    if (entity === 'search') {
+      return { kind: 'search', raw: trimmed, query: target };
+    }
+    if (UUID_REGEX.test(target)) {
+      return {
+        kind: entity === 'class' ? 'classById' : 'taskById',
+        id: target.toLowerCase(),
+        raw: trimmed,
+      };
+    }
+  }
+
   if (/^horario:\/\/(class|task)/i.test(trimmed)) {
     try {
       const parsedUrl = new URL(trimmed);
@@ -85,6 +104,10 @@ export function parseScannedQr(rawData) {
 
   if (/^https?:\/\//i.test(trimmed)) {
     return { kind: 'url', raw: trimmed, url: trimmed };
+  }
+
+  if ((barcodeType && barcodeType !== 'qr') || BARCODE_NUMERIC_REGEX.test(trimmed)) {
+    return { kind: 'barcode', raw: trimmed, query: trimmed };
   }
 
   return { kind: 'text', raw: trimmed };

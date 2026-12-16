@@ -14,7 +14,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://short-hats-roll.loca.lt/api"
+        "EXPO_PUBLIC_API_URL": "https://commitment-accounting-markers-unnecessary.trycloudflare.com/api"
       }
     },
     "production": {

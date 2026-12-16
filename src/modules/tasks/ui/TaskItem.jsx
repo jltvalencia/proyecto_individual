@@ -1,6 +1,7 @@
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { UI_COLORS, CARD_SHADOW } from '../../../shared/constants/ui';
 import { formatDueDate } from '../../../shared/utils/dateTime';
+import { shareService } from '../../peripherals/container';
 
 export function TaskItem({ task, subjectName, onToggle, onEdit, onDelete }) {
   const formattedDue = formatDueDate(task.due_date);
@@ -21,6 +22,10 @@ export function TaskItem({ task, subjectName, onToggle, onEdit, onDelete }) {
       >
         {isCompleted ? <Text style={styles.checkMark}>✓</Text> : null}
       </TouchableOpacity>
+
+      {task.photo_url ? (
+        <Image source={{ uri: task.photo_url }} style={styles.thumb} resizeMode="cover" />
+      ) : null}
 
       <TouchableOpacity style={styles.content} onPress={() => onEdit(task)}>
         <Text style={[styles.title, isCompleted && styles.completedText]}>
@@ -44,6 +49,14 @@ export function TaskItem({ task, subjectName, onToggle, onEdit, onDelete }) {
       </TouchableOpacity>
 
       <View style={styles.actions}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => void shareService.shareTask(task, subjectName)}
+          style={styles.shareBtn}
+          accessibilityLabel="Compartir actividad"
+        >
+          <Text style={styles.shareText}>📤</Text>
+        </TouchableOpacity>
         <TouchableOpacity
           activeOpacity={0.8}
           onPress={() => onEdit(task)}
@@ -93,13 +106,20 @@ const styles = StyleSheet.create({
     backgroundColor: UI_COLORS.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 12,
+    marginRight: 10,
   },
   checked: {
     backgroundColor: UI_COLORS.success,
     borderColor: UI_COLORS.success,
   },
   checkMark: { color: UI_COLORS.surface, fontWeight: '900', fontSize: 14 },
+  thumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    marginRight: 10,
+    backgroundColor: UI_COLORS.surfaceMuted,
+  },
   content: { flex: 1, paddingRight: 8 },
   title: { fontSize: 15.5, fontWeight: '800', color: UI_COLORS.textPrimary },
   desc: { fontSize: 13, color: UI_COLORS.textSubtle, marginTop: 3 },
@@ -135,6 +155,13 @@ const styles = StyleSheet.create({
     color: UI_COLORS.textSecondary,
   },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  shareBtn: {
+    backgroundColor: UI_COLORS.accentSoft,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    borderRadius: 10,
+  },
+  shareText: { fontSize: 12 },
   editBtn: {
     backgroundColor: UI_COLORS.primaryLight,
     paddingVertical: 6,

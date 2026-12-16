@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, Modal, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, Modal, TouchableOpacity, Linking, StyleSheet } from 'react-native';
 import {
   WEEK_DAYS,
   CLASS_COLORS,
@@ -10,6 +10,7 @@ import { UI_COLORS } from '../../../shared/constants/ui';
 import { formatTimeShort } from '../../../shared/utils/dateTime';
 import { validateClassForm } from '../../../shared/utils/validation';
 import { Input, ChipSelector, FormModalCard } from '../../../shared/ui';
+import { useLocation } from '../../peripherals/hooks/useLocation';
 import { useSchedule } from '../hooks/useSchedule';
 
 const DAY_OPTIONS = WEEK_DAYS.map((d) => ({ label: d.label, value: d.value }));
@@ -35,6 +36,13 @@ function ClassFormContent({
 }) {
   const { classes: contextClasses } = useSchedule();
   const classesList = existingClasses ?? contextClasses;
+  const {
+    locating,
+    error: gpsError,
+    isBlocked: gpsBlocked,
+    getCurrentPosition,
+    clearError: clearGpsError,
+  } = useLocation();
 
   const [subject, setSubject] = useState(initialClass?.subject ?? '');
   const [room, setRoom] = useState(initialClass?.room ?? '');
@@ -46,6 +54,12 @@ function ClassFormContent({
     formatTimeShort(initialClass?.end_time, DEFAULT_CLASS_END)
   );
   const [color, setColor] = useState(initialClass?.color || CLASS_COLORS[0]);
+  const [latitude, setLatitude] = useState(
+    typeof initialClass?.latitude === 'number' ? initialClass.latitude : null
+  );
+  const [longitude, setLongitude] = useState(
+    typeof initialClass?.longitude === 'number' ? initialClass.longitude : null
+  );
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -58,6 +72,16 @@ function ClassFormContent({
       return next;
     });
     if (serverError) setServerError('');
+  };
+
+  const handleUseLocation = async () => {
+    if (locating) return;
+    clearGpsError();
+    const point = await getCurrentPosition();
+    if (point) {
+      setLatitude(point.latitude);
+      setLongitude(point.longitude);
+    }
   };
 
   const handleSave = async () => {
@@ -78,7 +102,12 @@ function ClassFormContent({
     setErrors({});
     setSaving(true);
     try {
-      const result = await onSave(validation.payload);
+      const payload = {
+        ...validation.payload,
+        latitude,
+        longitude,
+      };
+      const result = await onSave(payload);
       if (result?.error) {
         if (result.error.errors) {
           setErrors(mapBackendClassErrors(result.error.errors));
@@ -91,6 +120,8 @@ function ClassFormContent({
       setSaving(false);
     }
   };
+
+  const hasCoords = typeof latitude === 'number' && typeof longitude === 'number';
 
   return (
     <FormModalCard
@@ -130,6 +161,51 @@ function ClassFormContent({
         maxLength={60}
         error={errors.room}
       />
+
+      <View style={styles.gpsBox}>
+        <View style={styles.gpsHeader}>
+          <Text style={styles.label}>Ubicación GPS del aula (opcional)</Text>
+          {hasCoords ? (
+            <TouchableOpacity
+              onPress={() => {
+                setLatitude(null);
+                setLongitude(null);
+                clearGpsError();
+              }}
+            >
+              <Text style={styles.clearLink}>Quitar</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <TouchableOpacity
+          activeOpacity={0.82}
+          style={[styles.gpsBtn, locating && styles.gpsBtnDisabled]}
+          onPress={handleUseLocation}
+          disabled={locating}
+        >
+          <Text style={styles.gpsBtnText}>
+            {locating ? '📡 Obteniendo coordenadas...' : '📍 Usar mi ubicación actual'}
+          </Text>
+        </TouchableOpacity>
+
+        {hasCoords ? (
+          <Text style={styles.coordsText}>
+            Coordenadas: {latitude.toFixed(5)}, {longitude.toFixed(5)}
+          </Text>
+        ) : null}
+
+        {gpsError ? (
+          <View style={styles.gpsErrorWrap}>
+            <Text style={styles.fieldErrorInline}>⚠️ {gpsError}</Text>
+            {gpsBlocked ? (
+              <TouchableOpacity onPress={() => void Linking.openSettings()}>
+                <Text style={styles.settingsLink}>Abrir Ajustes</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
 
       <ChipSelector
         label="Día de la semana"
@@ -223,6 +299,58 @@ const styles = StyleSheet.create({
     color: UI_COLORS.dangerDark,
     fontSize: 12.5,
     fontWeight: '700',
+  },
+  gpsBox: {
+    marginBottom: 14,
+  },
+  gpsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  gpsBtn: {
+    backgroundColor: UI_COLORS.accentSoft,
+    borderWidth: 1.5,
+    borderColor: UI_COLORS.accent,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  gpsBtnDisabled: {
+    opacity: 0.65,
+  },
+  gpsBtnText: {
+    color: UI_COLORS.accentDark,
+    fontWeight: '800',
+    fontSize: 13,
+  },
+  coordsText: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '700',
+    color: UI_COLORS.successDark,
+  },
+  clearLink: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: UI_COLORS.danger,
+    marginBottom: 8,
+  },
+  gpsErrorWrap: {
+    marginTop: 6,
+    gap: 4,
+  },
+  fieldErrorInline: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: UI_COLORS.dangerDark,
+  },
+  settingsLink: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: UI_COLORS.primaryVibrant,
+    textDecorationLine: 'underline',
   },
   fieldError: {
     marginTop: -6,

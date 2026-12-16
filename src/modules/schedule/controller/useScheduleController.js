@@ -1,20 +1,60 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { sortClasses } from '../../../shared/utils/dateTime';
 import { confirmDelete } from '../../../shared/utils/alerts';
 import { useSchedule } from '../hooks/useSchedule';
 
-export function useScheduleController() {
-  const { classes, loading, fetchClasses, addClass, updateClass, deleteClass } = useSchedule();
+export function useScheduleController({ initialSearch = '' } = {}) {
+  const {
+    classes,
+    loading,
+    loadingMore,
+    hasMore,
+    error,
+    fetchClasses,
+    loadMoreClasses,
+    addClass,
+    updateClass,
+    deleteClass,
+  } = useSchedule();
+
   const [selectedDayFilter, setSelectedDayFilter] = useState(0);
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [classModal, setClassModal] = useState({ visible: false, item: null });
+  const didMountRef = useRef(false);
+
+  useEffect(() => {
+    if (initialSearch) {
+      setSearchQuery(initialSearch);
+    }
+  }, [initialSearch]);
+
+  // Búsqueda con debounce de 400 ms + filtro por día en servidor
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      if (!searchQuery && selectedDayFilter === 0) return;
+    }
+
+    const timer = setTimeout(() => {
+      void fetchClasses({ search: searchQuery, day: selectedDayFilter, page: 1 });
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, selectedDayFilter, fetchClasses]);
 
   const sortedAndFilteredClasses = useMemo(() => {
-    const filtered =
-      selectedDayFilter > 0
-        ? classes.filter((c) => c.day_of_week === selectedDayFilter)
-        : classes;
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = classes.filter((c) => {
+      if (selectedDayFilter > 0 && c.day_of_week !== selectedDayFilter) return false;
+      if (q) {
+        const matchSubject = (c.subject || '').toLowerCase().includes(q);
+        const matchRoom = (c.room || '').toLowerCase().includes(q);
+        return matchSubject || matchRoom;
+      }
+      return true;
+    });
     return sortClasses(filtered);
-  }, [classes, selectedDayFilter]);
+  }, [classes, selectedDayFilter, searchQuery]);
 
   const openCreateModal = useCallback(() => {
     setClassModal({ visible: true, item: null });
@@ -46,11 +86,17 @@ export function useScheduleController() {
 
   return {
     loading,
+    loadingMore,
+    hasMore,
+    error,
+    searchQuery,
+    setSearchQuery,
     selectedDayFilter,
     setSelectedDayFilter,
     sortedAndFilteredClasses,
     classModal,
     fetchClasses,
+    loadMoreClasses,
     openCreateModal,
     openEditModal,
     closeModal,

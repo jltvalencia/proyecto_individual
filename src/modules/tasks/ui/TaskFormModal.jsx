@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { View, Text, Modal, StyleSheet } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { View, Text, Modal, TouchableOpacity, Image, Linking, StyleSheet } from 'react-native';
 import { DEFAULT_TASK_TIME } from '../../../shared/constants/schedule';
 import { UI_COLORS } from '../../../shared/constants/ui';
 import {
@@ -9,6 +9,7 @@ import {
 } from '../../../shared/utils/dateTime';
 import { validateTaskForm } from '../../../shared/utils/validation';
 import { Input, ChipSelector, FormModalCard } from '../../../shared/ui';
+import { usePhotoPicker } from '../../peripherals/hooks/usePhotoPicker';
 
 function mapBackendTaskErrors(backendErrors = {}) {
   const mapped = {};
@@ -20,8 +21,17 @@ function mapBackendTaskErrors(backendErrors = {}) {
 }
 
 function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
-  const isEditing = Boolean(initialTask?.id);
+  const savedIdRef = useRef(initialTask?.id ?? null);
+  const isEditing = Boolean(savedIdRef.current);
   const initialDue = initialTask?.due_date ? new Date(initialTask.due_date) : null;
+
+  const {
+    picking,
+    error: photoError,
+    isBlocked: photoBlocked,
+    pickPhoto,
+    clearError: clearPhotoError,
+  } = usePhotoPicker();
 
   const [title, setTitle] = useState(initialTask?.title ?? '');
   const [description, setDescription] = useState(initialTask?.description ?? '');
@@ -32,6 +42,8 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
   const [timeStr, setTimeStr] = useState(
     initialDue ? toLocalTimeStr(initialDue) : DEFAULT_TASK_TIME
   );
+  const [pendingPhoto, setPendingPhoto] = useState(null);
+  const [currentPhotoUrl, setCurrentPhotoUrl] = useState(initialTask?.photo_url ?? null);
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -54,6 +66,15 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
     if (serverError) setServerError('');
   };
 
+  const handlePickPhoto = async (origin) => {
+    if (picking) return;
+    clearPhotoError();
+    const chosen = await pickPhoto(origin);
+    if (chosen) {
+      setPendingPhoto(chosen);
+    }
+  };
+
   const handleSave = async () => {
     if (saving) return;
     setServerError('');
@@ -61,7 +82,7 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
     const validation = validateTaskForm(
       { title, description, dateStr, timeStr, classId },
       classes,
-      { isEditing }
+      { isEditing: Boolean(savedIdRef.current) }
     );
 
     if (!validation.valid || !validation.payload) {
@@ -72,19 +93,34 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
     setErrors({});
     setSaving(true);
     try {
-      const result = await onSave(validation.payload);
+      const result = await onSave(validation.payload, pendingPhoto);
+      if (result?.data?.id) {
+        savedIdRef.current = result.data.id;
+      }
+
       if (result?.error) {
         if (result.error.errors) {
           setErrors(mapBackendTaskErrors(result.error.errors));
         }
-        setServerError(result.error.message || 'No se pudo guardar la actividad.');
+        setServerError(
+          result.partialSaved
+            ? `La actividad se guardó, pero la foto falló: ${result.error.message}`
+            : result.error.message || 'No se pudo guardar la actividad.'
+        );
         return;
+      }
+
+      setPendingPhoto(null);
+      if (result?.data?.photo_url) {
+        setCurrentPhotoUrl(result.data.photo_url);
       }
       onClose();
     } finally {
       setSaving(false);
     }
   };
+
+  const previewUri = pendingPhoto?.uri || currentPhotoUrl;
 
   return (
     <FormModalCard
@@ -175,6 +211,58 @@ function TaskFormContent({ initialTask, classes = [], onClose, onSave }) {
           {errors.classId ? <Text style={styles.fieldError}>{errors.classId}</Text> : null}
         </>
       ) : null}
+
+      <View style={styles.photoSection}>
+        <View style={styles.photoHeader}>
+          <Text style={styles.label}>Foto de apunte o pizarra (opcional)</Text>
+          {pendingPhoto ? (
+            <TouchableOpacity onPress={() => setPendingPhoto(null)}>
+              <Text style={styles.clearLink}>Quitar</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
+        <View style={styles.photoActions}>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            style={[styles.photoBtn, picking && styles.photoBtnDisabled]}
+            onPress={() => void handlePickPhoto('camera')}
+            disabled={picking}
+          >
+            <Text style={styles.photoBtnText}>📷 Cámara</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            style={[styles.photoBtn, picking && styles.photoBtnDisabled]}
+            onPress={() => void handlePickPhoto('gallery')}
+            disabled={picking}
+          >
+            <Text style={styles.photoBtnText}>🖼️ Galería</Text>
+          </TouchableOpacity>
+        </View>
+
+        {previewUri ? (
+          <View style={styles.previewWrap}>
+            <Image source={{ uri: previewUri }} style={styles.previewImg} resizeMode="cover" />
+            <Text style={styles.previewHint}>
+              {pendingPhoto
+                ? 'Foto lista: se subirá al pulsar Guardar.'
+                : 'Foto actual guardada.'}
+            </Text>
+          </View>
+        ) : null}
+
+        {photoError ? (
+          <View style={styles.photoErrorWrap}>
+            <Text style={styles.fieldErrorInline}>⚠️ {photoError}</Text>
+            {photoBlocked ? (
+              <TouchableOpacity onPress={() => void Linking.openSettings()}>
+                <Text style={styles.settingsLink}>Abrir Ajustes</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
     </FormModalCard>
   );
 }
@@ -211,4 +299,31 @@ const styles = StyleSheet.create({
   },
   dateTimeRow: { flexDirection: 'row', gap: 10 },
   dateTimeField: { flex: 1 },
+  label: { fontSize: 13, fontWeight: '800', color: UI_COLORS.textSecondary, marginBottom: 8 },
+  photoSection: { marginTop: 4, marginBottom: 10 },
+  photoHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  clearLink: { fontSize: 12, fontWeight: '800', color: UI_COLORS.danger, marginBottom: 8 },
+  photoActions: { flexDirection: 'row', gap: 10 },
+  photoBtn: {
+    flex: 1,
+    backgroundColor: UI_COLORS.primaryLight,
+    borderWidth: 1.5,
+    borderColor: UI_COLORS.primaryBorder,
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  photoBtnDisabled: { opacity: 0.6 },
+  photoBtnText: { color: UI_COLORS.primary, fontWeight: '800', fontSize: 13 },
+  previewWrap: { marginTop: 10, alignItems: 'center', gap: 6 },
+  previewImg: { width: '100%', height: 140, borderRadius: 14, backgroundColor: UI_COLORS.surfaceMuted },
+  previewHint: { fontSize: 11.5, fontWeight: '700', color: UI_COLORS.textSubtle },
+  photoErrorWrap: { marginTop: 6, gap: 4 },
+  fieldErrorInline: { fontSize: 12, fontWeight: '700', color: UI_COLORS.dangerDark },
+  settingsLink: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: UI_COLORS.primaryVibrant,
+    textDecorationLine: 'underline',
+  },
 });

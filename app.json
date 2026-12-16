@@ -31,7 +31,9 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT"
+        "android.permission.USE_FINGERPRINT",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.VIBRATE"
       ],
       "package": "com.leonardo16.horario"
     },
@@ -52,9 +54,16 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Permite que $(PRODUCT_NAME) acceda a tu cámara para capturar fotos y apuntes.",
+          "cameraPermission": "Permite que $(PRODUCT_NAME) acceda a tu cámara para escanear códigos QR y de barras.",
           "microphonePermission": "Permite que $(PRODUCT_NAME) acceda al micrófono.",
           "recordAudioAndroid": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite que $(PRODUCT_NAME) acceda a tus fotos para adjuntar apuntes en tus actividades.",
+          "cameraPermission": "Permite que $(PRODUCT_NAME) use la cámara para fotografiar apuntes o pizarras."
         }
       ],
       [
@@ -70,7 +79,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Permite que $(PRODUCT_NAME) use tu ubicación GPS."
+          "locationWhenInUsePermission": "Permite que $(PRODUCT_NAME) use tu ubicación GPS para registrar las coordenadas de tus clases."
         }
       ],
       [
@@ -84,6 +93,16 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Permite que $(PRODUCT_NAME) use Face ID o biometría para proteger tu sesión."
+        }
+      ],
+      "expo-notifications",
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ]
     ],
